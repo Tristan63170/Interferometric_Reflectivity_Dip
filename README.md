@@ -14,7 +14,7 @@ Two versions of the study have been conducted, depending on the material at the 
 
 The entire study has been conducted using Python. In particular, beam–multilayer structure interactions are simulated using the PyMoosh library. Most of the analysis is performed within Jupyter Notebooks, which include comments explaining much of the work carried out. Additional details about this repository are provided below.
 
-This study is part of an ongoing research effort, and a related scientific paper is currently being written.
+This study is part of an ongoing research effort. Its main results are presented in a related scientific paper (reference to be added upon publication).
 
 ## 🗂 Repository Structure
 
@@ -27,13 +27,13 @@ This study is part of an ongoing research effort, and a related scientific paper
 │   ├── optimal_parameters_determination.ipynb          # Notebook dedicated to the optimal parameters determination
 │   ├── observable_determination_and_sensitivity_parallel.ipynb  # Notebook dedicated to the sensitivity study with multi-CPU computing (faster)
 │   ├── optimal_parameters_determination_parallel.ipynb          # Notebook dedicated to the optimal parameters determination with multi CPU-computing (faster)
-│   ├── enlargement_vs_n_under_gold.ipynb             # Notebook dedicated to the plot of the enlargement vs the index under the gold
+│   ├── enlargement_vs_n_below.ipynb             # Notebook dedicated to the plot of the enlargement vs the index under the structure
 │   └── Plots/
 │       ├── pdf/                      # PDF plots
 │       └── svg/                      # SVG plots
 ├── with_water/                       # Studies and analysis with water
 │   ├── animation_generator.py        # Script to generate animations of the effect
-│   ├── full_system.ipynb             # Notebook dedicated to the experimental setup determination
+│   ├── full_system.ipynb             # Notebook dedicated to the experimental setup determination, with optional imperfections of the setup (see below)
 │   ├── r_expression_study.ipynb  # Notebook dedicated to the theoretical study of the reflection coefficient
 │   ├── surface_plasmon_illustration.ipynb  # Notebook dedicated to the production of 2D surface plasmon illustration
 │   ├── observable_determination_and_sensitivity.ipynb  # Notebook dedicated to the sensitivity study
@@ -41,14 +41,38 @@ This study is part of an ongoing research effort, and a related scientific paper
 │   ├── observable_determination_and_sensitivity_parallel.ipynb  # Notebook dedicated to the sensitivity study with multi-CPU computing (faster)
 │   ├── optimal_parameters_determination_parallel.ipynb          # Notebook dedicated to the optimal parameters determination with multi CPU-computing (faster)
 │   ├── NL_check.ipynb  # Notebook dedicated to the study of the non locality impact and to the production of pedagogical plots about observables
-│   ├── enlargement_vs_n_under_gold.ipynb             # Notebook dedicated to the plot of the enlargement vs the index under the gold
-│   ├── H_module.mp4                  # Animation of the field deformation in log scale
-│   ├── sqrt_H_module.mp4             # Animation of the square root of the field deformation
+│   ├── enlargement_vs_n_below.ipynb             # Notebook dedicated to the plot of the enlargement vs the index under the structure
+│   ├── exploration_more_realistic_structure.ipynb  # Exploratory notebook: optimal parameters and enlargement vs index for a more realistic biosensing structure (antibody layer + reaction layer, see below)
 │   └── Plots/
+│       ├── H_module.mp4                  # Animation of the field deformation in log scale
+│       ├── sqrt_H_module.mp4             # Animation of the square root of the field deformation
 │       ├── for_the_animation/        # Specific plots for animation (each frame)
 │       ├── pdf/                      # PDF plots
 │       └── svg/                      # SVG plots
 ```
+
+### Options of `with_water/full_system.ipynb`
+
+By default, the notebook assumes perfect optics, a spherical prism and a pure p-polarized beam, and reproduces the results of the study. Options gathered at the beginning of the notebook make it possible to include imperfections of the setup:
+- `ABERRATIONS`: lens aberrations (astigmatism, coma and spherical aberration of both lenses) and defocus (`dz_focus`), modelled as phase factors on the angular spectrum;
+- `PRISM`: a cylindrical (`"cylinder"`, axis along y) instead of a spherical (`"sphere"`) prism; the computation window is then enlarged automatically;
+- `POLARIZATION`: the mixing between p and s polarizations for each plane wave of the beam;
+- `TILT_OUT`: an out-of-plane tilt of the beam in the glass, for instance due to a decentred spherical prism or a rotated cylindrical prism (requires `POLARIZATION = True`);
+- `CHI`: a rotation of the polarizer.
+
+Each option has been tested individually; combinations of several of them have not been tested in depth.
+
+### Exploratory notebook: `with_water/exploration_more_realistic_structure.ipynb`
+
+This notebook is exploratory and is not used for the results of the paper. It addresses the dynamic range of the IRD in a biosensing context, where the index change is confined to a thin layer instead of the whole outer medium.
+
+The multilayer is: BK7 / Cr 2 nm / Au 47 nm / antibody layer (`h_antibody` = 7 nm, n = 1.40) / reaction layer (`h_reac`, index `n_reac`) / water (n = 1.33). The reaction layer stands for the buffer region above the antibodies that fills with analyte upon binding, so that `n_reac` = 1.33 is the initial state.
+
+The notebook contains:
+- the joint optimization of the incidence and waist, followed by 1D scans in waist, incidence and wavelength, for the initial structure (antibody layer + water);
+- the relative enlargement, the shift and the plane-wave reflectivity as a function of `n_reac`, at the optimal parameters.
+
+Layer thicknesses and indices are representative orders of magnitude (IgG layer on gold, protein layer index), not the model of a specific assay.
 
 ## 🛠 Requirements
 
@@ -66,6 +90,10 @@ Main dependencies:
 - joblib
 - tqdm
 - multiprocessing
+
+## 🔢 Numerical notes
+
+- In most notebooks, the inverse FFT is applied to `fftshift`-ed spectra without `ifftshift` (`U1i = ifft2(U1ki)`). This only multiplies the spatial field by a phase ramp and leaves its modulus unchanged, which is harmless there since only the modulus of the field is used. Where the spatial phase matters (`with_water/full_system.ipynb`), `ifftshift` is applied before `ifft2`.
 
 ## 👤 Authors
 

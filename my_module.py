@@ -109,3 +109,113 @@ def SO2(n1, f1, n2, SC, SA, Delta):
     AAi = -SA + SF1i + Delta - OF2o + OAi  # distance object to image
     G = -HoFo / FoA  # magnification of the system
     return SO, OAi, AAi, G
+
+def aberration_phase(A, B, w, n, k0, W_ast=0.0, W_coma=0.0, W_sph=0.0, dz=0.0, mirror=False, w_y=None, beta_c=0.0):
+    """Phase factor exp(iW) applied to the angular spectrum to model lens aberrations and defocus.
+
+    Args:
+        A, B (numpy arrays): spectral grids (alpha, beta) in nm-1
+        w (float): beam waist at reflection along x in nm (sets the spectrum edge a_e = 2/w)
+        n (float): refractive index of the medium (glass)
+        k0 (float): vacuum wave number in nm-1
+        W_ast (float): astigmatism, phase at the spectrum edge (rad)
+        W_coma (float): coma along x, phase at the spectrum edge (rad)
+        W_sph (float): spherical aberration, phase at the spectrum edge (rad)
+        dz (float): defocus in nm, counted in the glass
+        mirror (bool): True for the reflected beam frame (alpha -> -alpha)
+        w_y (float): waist along y in nm, if different from w (cylindrical prism)
+        beta_c (float): centre of the spectrum along beta in nm-1 (tilted beam): the aberrations
+                        and the defocus are taken about the axis of the beam
+
+    Returns:
+        out (numpy array): complex phase factor, same shape as A
+    """
+    a_ex = 2 / w
+    a_ey = 2 / (w if w_y is None else w_y)
+    Bc = B - beta_c
+    rx = (-A if mirror else A) / a_ex
+    ry = Bc / a_ey
+    nk = n * k0
+    kz = np.sqrt(nk**2 - A**2 - Bc**2 + 0j) - nk
+    W = W_ast * (rx**2 - ry**2) + W_coma * (rx**2 + ry**2) * rx + W_sph * (rx**2 + ry**2)**2 + dz * kz
+    return np.exp(1j * W)
+
+def gaussian_waist(w0, wavelength, d1, f, d2, R, n):
+    """Gaussian beam (pinhole -> lens -> refracting face) by ABCD propagation,
+    in one transverse direction.
+
+    Args:
+        w0 (float): waist at the pinhole
+        wavelength (float): vacuum wavelength
+        d1 (float): pinhole - lens distance
+        f (float): focal length of the lens
+        d2 (float): lens - face distance
+        R (float): radius of curvature of the face (> 0 if convex towards the light),
+                   np.inf for a plane face (y direction of a cylindrical prism)
+        n (float): refractive index of the glass
+        all lengths in the same unit
+
+    Returns:
+        out (float tuple): waist in the glass, its distance after the face
+                           (in the glass), Rayleigh range in the glass
+    """
+    def prop(d):
+        return np.array([[1, d], [0, 1]])
+    lens = np.array([[1, 0], [-1 / f, 1]])
+    face = np.array([[1, 0], [(1 - n) / (n * R), 1 / n]])
+    M = face @ prop(d2) @ lens @ prop(d1)
+    q = 1j * np.pi * w0**2 / wavelength
+    q = (M[0, 0] * q + M[0, 1]) / (M[1, 0] * q + M[1, 1])
+    zR = q.imag
+    return np.sqrt(zR * wavelength / (np.pi * n)), -q.real, zR
+
+
+def polarization_factors(A, B, inc, n, k0, chi=0.0):
+    """Geometric factors for the p/s mixing of each plane wave of the beam.
+
+    The polarizer sets the electric field along x (p for the central plane wave),
+    or rotated by chi towards y. For a plane wave with beta != 0 the plane of
+    incidence is rotated, so this field has both a p and an s component. After
+    reflection, the magnetic field is projected on the axes of the reflected beam:
+        H_y (co-polarized, what the code computes) = r_p * c_pp + r_s * c_sp
+        H_x (cross-polarized)                      = r_p * c_px + r_s * c_sx
+    with r_p the TM coefficient of PyMoosh (magnetic field) and r_s the TE one
+    (electric field). Normalized so that c_pp = 1 for the central plane wave.
+
+    Args:
+        A, B (numpy arrays): spectral grids (alpha, beta) in nm-1, in the frame of the beam
+        inc (float): central incidence angle in degrees
+        n (float): refractive index of the prism
+        k0 (float): vacuum wave number in nm-1
+        chi (float): rotation of the polarizer from the x axis, in rad
+
+    Returns:
+        out (tuple of numpy arrays): c_pp, c_sp, c_px, c_sx
+    """
+    t0 = np.deg2rad(inc)
+    nk = n * k0
+    # frame of the multilayer: z normal to the gold, plane of incidence (x, z)
+    k0_hat = np.array([np.sin(t0), 0.0, -np.cos(t0)])   # central direction (towards the gold)
+    xb = np.array([np.cos(t0), 0.0, np.sin(t0)])        # x axis of the incident beam
+    yb = np.array([0.0, 1.0, 0.0])                      # y axis (common)
+    xr = np.array([np.cos(t0), 0.0, -np.sin(t0)])       # x axis of the reflected beam (mirror image of xb)
+    kz = np.sqrt(nk**2 - A**2 - B**2)
+    # unit wave vector of each plane wave, components in the multilayer frame
+    k = [(kz * k0_hat[i] + A * xb[i] + B * yb[i]) / nk for i in range(3)]
+    kr = [k[0], k[1], -k[2]]                             # reflected wave vector
+    # s unit vector (normal to the plane of incidence) = z x k / |z x k|
+    kt = np.sqrt(k[0]**2 + k[1]**2)
+    s = [-k[1] / kt, k[0] / kt, np.zeros_like(kt)]
+    # p unit vector of the incident electric field: p = s x k
+    p = [s[1]*k[2] - s[2]*k[1], s[2]*k[0] - s[0]*k[2], s[0]*k[1] - s[1]*k[0]]
+    # field set by the polarizer (sign chosen so that H_y = +1 for the central wave)
+    e = -np.cos(chi) * xb + np.sin(chi) * yb
+    e_p = e[0]*p[0] + e[1]*p[1] + e[2]*p[2]
+    e_s = e[0]*s[0] + e[1]*s[1] + e[2]*s[2]
+    # reflected magnetic field: H_r = r_p e_p s + r_s e_s (kr x s)
+    krs = [kr[1]*s[2] - kr[2]*s[1], kr[2]*s[0] - kr[0]*s[2], kr[0]*s[1] - kr[1]*s[0]]
+    s_y = s[1]
+    s_x = s[0]*xr[0] + s[2]*xr[2]
+    krs_y = krs[1]
+    krs_x = krs[0]*xr[0] + krs[2]*xr[2]
+    return e_p * s_y, e_s * krs_y, e_p * s_x, e_s * krs_x
